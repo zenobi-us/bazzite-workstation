@@ -49,6 +49,10 @@ preserve the v2 layer behavior. Push To Registry v3 preserves tag case; the
 configured metadata rules produce lowercase tags. Registry login, publishing,
 and signing remain restricted to default-branch runs, not pull requests.
 
+The disk workflow also pins `osbuild/bootc-image-builder-action` to a full commit
+SHA because repository policy rejects branch references. That action is
+deprecated upstream; this pin retains its existing input and output contract.
+
 ## Native virtualization
 
 Shared workstation customizations install `libvirt-client`, `libvirt-daemon-kvm`,
