@@ -15,4 +15,4 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 
 RUN test -x /usr/bin/zsh
 
-RUN bootc container lint
+RUN bootc container lint --fatal-warnings

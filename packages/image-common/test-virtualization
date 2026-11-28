@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+#MISE description="Check native libvirt startup and qcow2 storage"
+set -euo pipefail
+
+image="${IMAGE_NAME:-bazzite-workstation}:${DEFAULT_TAG:-latest}"
+
+# A disposable container isolates the daemons and disks from the host.
+podman run -i --rm --network none \
+    --entrypoint /usr/bin/bash "$image" -euo pipefail -s <<'EOF'
+# Boot normally initializes this ID before tmpfiles resolves its specifiers.
+systemd-machine-id-setup
+# The stock boot rules provide the /var/run alias used by libvirt clients.
+systemd-tmpfiles --create --prefix=/var/run
+systemd-tmpfiles --create /usr/lib/tmpfiles.d/bazzite-workstation-virtualization.conf
+virtlogd --daemon --timeout 30
+virtqemud --daemon --timeout 30
+virtstoraged --daemon --timeout 30
+
+# Libvirt forks before it binds the sockets. Wait before the first RPC call.
+timeout 15 bash -c 'until [[ -S /run/libvirt/virtqemud-sock && -S /run/libvirt/virtstoraged-sock ]]; do sleep 0.05; done'
+virsh --connect qemu:///system list --all
+virsh --connect qemu:///system pool-define-as native-check dir --target /var/lib/libvirt/images
+virsh --connect qemu:///system pool-build native-check
+virsh --connect qemu:///system pool-start native-check
+virsh --connect qemu:///system vol-create-as native-check native-check.qcow2 1048576 --format qcow2
+volume="$(virsh --connect qemu:///system vol-path --pool native-check native-check.qcow2)"
+qemu-img info --output=json "$volume" | python3 -c '
+import json
+import sys
+info = json.load(sys.stdin)
+assert info["format"] == "qcow2", info
+assert info["virtual-size"] == 1048576, info
+print("Native libvirt creates a qcow2 volume with the requested capacity.")
+'
+EOF

@@ -1,0 +1,3 @@
+# Keep the service account available when systemd prepares persistent state.
+g zerotier-one -
+u zerotier-one -:zerotier-one "ZeroTier One" /var/lib/zerotier-one /sbin/nologin
