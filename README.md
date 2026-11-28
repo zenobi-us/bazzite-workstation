@@ -52,9 +52,114 @@ environments.
 `kvm` provider with `qemu:///system`. Install kcli separately with your preferred
 client tool manager.
 
-After you boot the updated image, configure libvirt services, storage pools, and
-operator permissions before provisioning VMs. The shared build step does not
-configure user-specific permissions or create VM networks and storage pools.
+After you build an image, check native libvirt startup and storage:
+
+```bash
+mise run //packages/image-common:test-virtualization
+```
+
+Set `IMAGE_NAME` and `DEFAULT_TAG` to check another image tag.
+The check runs in a disposable container. It creates a qcow2 volume and checks its format and capacity.
+The check does not boot a guest or change the host's libvirt services.
+
+The shared build step does not add users to the `libvirt` group or create VM
+networks and storage pools. Complete these steps after you boot the updated image.
+
+### Start the host daemons
+
+If `libvirtd.service` is active, follow the
+[libvirt migration procedure](https://libvirt.org/daemons.html#switching-to-modular-daemons)
+before you enable the modular sockets. Do not stop a daemon that manages running VMs.
+
+Enable the local sockets:
+
+```bash
+sudo systemctl enable --now virtqemud.socket virtnetworkd.socket \
+  virtstoraged.socket virtnodedevd.socket virtnwfilterd.socket \
+  virtsecretd.socket virtinterfaced.socket
+```
+
+Check the system connection:
+
+```bash
+virsh --connect qemu:///system list --all
+virsh --connect qemu:///system pool-list --all
+virsh --connect qemu:///system net-list --all
+```
+
+If polkit requests administrator authorization, authorize the connection.
+Keep the packaged socket permissions and polkit policy. Do not disable libvirt authentication.
+
+System-mode write access gives root-equivalent control. Grant this access only to trusted operators.
+If you need access without an authorization prompt, add your account to the `libvirt` group:
+
+```bash
+sudo usermod -aG libvirt "$USER"
+```
+
+Then log out and log in before you run kcli.
+
+### Prepare storage
+
+If no `default` pool exists, create a directory pool:
+
+```bash
+virsh --connect qemu:///system pool-define-as default dir --target /var/lib/libvirt/images
+virsh --connect qemu:///system pool-build default
+virsh --connect qemu:///system pool-start default
+virsh --connect qemu:///system pool-autostart default
+```
+
+If an existing pool is inactive, start that pool. Do not replace its definition.
+Keep VM disks under `/var/lib/libvirt/`, not under `/usr`.
+
+### Prepare a VM network
+
+Use an existing network when it meets the plan's requirements. If no suitable
+network exists, create one before you run the plan.
+
+If `default` already exists, use its definition or choose another network name.
+Select the same network name in your kcli plan. Do not overwrite an existing network.
+
+Before you use this example, check the host routes with `ip route`.
+If `192.168.122.0/24` overlaps an existing route, select another subnet and change the XML.
+
+```bash
+cat > /tmp/libvirt-default-network.xml <<'EOF'
+<network>
+  <name>default</name>
+  <forward mode='nat'/>
+  <ip address='192.168.122.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='192.168.122.2' end='192.168.122.254'/>
+    </dhcp>
+  </ip>
+</network>
+EOF
+virsh --connect qemu:///system net-define /tmp/libvirt-default-network.xml
+virsh --connect qemu:///system net-start default
+virsh --connect qemu:///system net-autostart default
+```
+
+## Persistent application state
+
+The image stores initial ZeroTier and Unsloth files under `/usr/share/factory/var`.
+At boot, systemd-tmpfiles copies these files to their writable `/var` paths.
+It copies a directory only when the destination is absent or empty.
+It does not merge files into an existing installation.
+Systemd-tmpfiles also creates libvirt state directories with the package modes and owners.
+
+Unsloth keeps its repository at `/var/opt/unsloth` and its environment at
+`/var/opt/unsloth-home`. These paths remain writable because Unsloth installs,
+updates, and stores application data there. An OS image update does not replace
+an existing Unsloth installation. Use the
+[Unsloth update procedure](https://github.com/unslothai/unsloth#readme)
+to update an existing installation. Run the installer with
+`HOME=/var/opt/unsloth-home` to use the service's installation.
+
+The shared build restores inherited factory files before it updates applications.
+After the build, it stores the new defaults in `/usr/share/factory/var` again.
+Image builds treat bootc lint warnings as errors.
 
 ## Bootc deployment
 
@@ -93,7 +198,7 @@ Then:
 3. Add the image entry to matrices in `.github/workflows/build.yml` and `.github/workflows/build-disk.yml`.
 4. Run `mise run //images/<id>:build`.
 
-Every image Containerfile must retain `RUN bootc container lint`.
+Every image Containerfile must retain `RUN bootc container lint --fatal-warnings`.
 
 ## Signing
 
