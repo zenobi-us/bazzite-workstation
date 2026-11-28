@@ -41,6 +41,21 @@ IMAGE_NAME=bazzite-workstation-legacy-nvidia mise run build
 
 Podman builds use repository root as context so each Containerfile can copy its image project and `packages/image-common`.
 
+## Native virtualization
+
+Shared workstation customizations install `libvirt-client`, `libvirt-daemon-kvm`,
+`libvirt-devel`, and `qemu-kvm`. Native clients can use libvirt without a Flatpak
+runtime. The development headers support Python libvirt bindings in isolated
+environments.
+
+[kcli supports libvirt and KVM](https://kcli.readthedocs.io/en/latest/). Use its
+`kvm` provider with `qemu:///system`. Install kcli separately with your preferred
+client tool manager.
+
+After you boot the updated image, configure libvirt services, storage pools, and
+operator permissions before provisioning VMs. The shared build step does not
+configure user-specific permissions or create VM networks and storage pools.
+
 ## Bootc deployment
 
 These images are bootc container images. Use bootc commands for host deployment
