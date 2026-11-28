@@ -98,7 +98,7 @@ jobs:
         id: build
         uses: osbuild/bootc-image-builder-action@028e4d28330efe546229eb9cb52aee78174d2347
         with:
-          builder-image: ${{ env.BIB_IMAGE }}
+          builder-image: ${{ matrix.disk-type == 'anaconda-iso' && 'ghcr.io/zenobi-us/bazzite-iso-builder@sha256:7ddefc1428714abedb81b025bd416c2709f9235876928dbf5383b73bdb2de35c' || env.BIB_IMAGE }}
           config-file: ${{ github.workspace }}/${{ matrix.disk-type == 'anaconda-iso' && matrix.image.iso-config || matrix.image.disk-config }}
           image: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}
           chown: ${{ env.USER_UID }}:${{ env.USER_GID }}

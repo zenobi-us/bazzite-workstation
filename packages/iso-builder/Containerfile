@@ -1,0 +1,26 @@
+FROM quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642 AS build
+
+RUN dnf --enablerepo=crb install -y gcc git golang krb5-devel libvirt-devel libxcrypt-devel \
+    && dnf clean all
+WORKDIR /src
+RUN git init \
+    && git remote add origin https://github.com/osbuild/image-builder.git \
+    && git fetch --depth=1 origin 9b33f1f37f55a72a189d71f467aa2aa9dbb1142f \
+    && git checkout --detach FETCH_HEAD
+COPY packages/iso-builder/image-builder-repositories.patch /tmp/repositories.patch
+RUN --mount=type=cache,target=/root/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    git apply --check /tmp/repositories.patch \
+    && git apply /tmp/repositories.patch \
+    && go test -trimpath ./cmd/image-builder -run '^TestLegacyISORepos' -count=1 \
+    && go build -trimpath -ldflags='-X main.version=89.0.0-repository-fallback' \
+        -o /tmp/bootc-image-builder ./cmd/image-builder
+
+FROM quay.io/centos-bootc/bootc-image-builder@sha256:a829b782ecee4764edcac472d5672a76f20002143618fcfbd17dc1cc7319e642
+COPY --from=build /tmp/bootc-image-builder /usr/bin/bootc-image-builder
+# The upstream image installs both names as hard links; replace both entrypoints.
+RUN ln -f /usr/bin/bootc-image-builder /usr/bin/image-builder \
+    && /usr/bin/bootc-image-builder version
+LABEL org.opencontainers.image.source="https://github.com/zenobi-us/bazzite-workstation" \
+      org.opencontainers.image.version="89.0.0-repository-fallback" \
+      io.bazzite-workstation.image-builder.revision="9b33f1f37f55a72a189d71f467aa2aa9dbb1142f"

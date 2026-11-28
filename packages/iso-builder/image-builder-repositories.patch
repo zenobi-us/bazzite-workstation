@@ -1,0 +1,128 @@
+diff --git a/cmd/image-builder/bib_legacy.go b/cmd/image-builder/bib_legacy.go
+index 011e2d5a9..f7c28b449 100644
+--- a/cmd/image-builder/bib_legacy.go
++++ b/cmd/image-builder/bib_legacy.go
+@@ -1,6 +1,7 @@
+ package main
+ 
+ import (
++	"errors"
+ 	"fmt"
+ 	"io/fs"
+ 	"math/rand"
+@@ -66,6 +67,23 @@ type ManifestConfig struct {
+ 	Repos []rpmmd.RepoConfig
+ }
+ 
++// Derivative images can share their parent distribution's signed installer repositories.
++func legacyISORepos(repoReg *reporegistry.RepoRegistry, osRelease *osinfo.OSRelease, architecture, imageType string) ([]rpmmd.RepoConfig, error) {
++	repositories, err := repoReg.ReposByImageTypeName(fmt.Sprintf("%s-%s", osRelease.ID, osRelease.VersionID), architecture, imageType)
++	if err == nil || !errors.Is(err, reporegistry.ErrNoRepoFound) {
++		return repositories, err
++	}
++	primaryErr := err
++
++	for _, id := range osRelease.IDLike {
++		repositories, err = repoReg.ReposByImageTypeName(fmt.Sprintf("%s-%s", id, osRelease.VersionID), architecture, imageType)
++		if err == nil || !errors.Is(err, reporegistry.ErrNoRepoFound) {
++			return repositories, err
++		}
++	}
++	return nil, primaryErr
++}
++
+ func manifestForLegacyISO(imgref, buildImgref, rootFs, rpmCacheRoot string, config *blueprint.Blueprint, useLibrepo bool, cntArch arch.Arch, imageType string, forceRepos []string) ([]byte, error) {
+ 	var baseCnt, buildCnt *bootc.Container
+ 	var sourceinfo, buildSourceinfo *osinfo.Info
+@@ -153,7 +171,7 @@ func manifestForLegacyISO(imgref, buildImgref, rootFs, rpmCacheRoot string, conf
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		repoConfigs, err = repoReg.ReposByImageTypeName(fmt.Sprintf("%s-%s", sourceinfo.OSRelease.ID, sourceinfo.OSRelease.VersionID), cntArch.String(), imageType)
++		repoConfigs, err = legacyISORepos(repoReg, &sourceinfo.OSRelease, cntArch.String(), imageType)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+diff --git a/cmd/image-builder/bib_legacy_repositories_test.go b/cmd/image-builder/bib_legacy_repositories_test.go
+new file mode 100644
+index 000000000..d42d7b183
+--- /dev/null
++++ b/cmd/image-builder/bib_legacy_repositories_test.go
+@@ -0,0 +1,77 @@
++package main
++
++import (
++	"io/fs"
++	"testing"
++
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++
++	repos "github.com/osbuild/image-builder/data/repositories"
++	"github.com/osbuild/image-builder/pkg/bib/osinfo"
++	"github.com/osbuild/image-builder/pkg/reporegistry"
++	"github.com/osbuild/image-builder/pkg/rpmmd"
++)
++
++func TestLegacyISOReposDerivativeKeepsSignedFedoraRepositories(t *testing.T) {
++	registry, err := reporegistry.New(nil, []fs.FS{repos.FS})
++	require.NoError(t, err)
++
++	repositories, err := legacyISORepos(registry, &osinfo.OSRelease{
++		ID: "bazzite", IDLike: []string{"fedora"}, VersionID: "45",
++	}, "x86_64", "anaconda-iso")
++	require.NoError(t, err)
++	require.NotEmpty(t, repositories)
++	assert.Equal(t, "https://mirrors.fedoraproject.org/metalink?repo=fedora-45&arch=x86_64", repositories[0].Metalink)
++	for _, repository := range repositories {
++		require.NotNil(t, repository.CheckGPG)
++		assert.True(t, *repository.CheckGPG)
++		require.NotEmpty(t, repository.GPGKeys)
++		assert.Contains(t, repository.GPGKeys[0], "-----BEGIN PGP PUBLIC KEY BLOCK-----")
++	}
++}
++
++func TestLegacyISOReposPrecedenceAndConstraints(t *testing.T) {
++	registry := reporegistry.NewFromDistrosRepoConfigs(rpmmd.DistrosRepoConfigs{
++		"derivative-45": {"x86_64": {{Name: "derivative"}}},
++		"fedora-45": {"x86_64": {
++			{Name: "fedora"},
++			{Name: "installer-only", ImageTypeTags: []string{"anaconda-iso"}},
++			{Name: "disk-only", ImageTypeTags: []string{"qcow2"}},
++		}},
++		"other-45": {"x86_64": {{Name: "other"}}},
++	})
++	cases := []struct {
++		name         string
++		id           string
++		like         []string
++		version      string
++		architecture string
++		want         []string
++		missing      bool
++	}{
++		{name: "primary wins", id: "derivative", like: []string{"fedora"}, version: "45", architecture: "x86_64", want: []string{"derivative"}},
++		{name: "ordered parents and image type filtering", id: "unknown", like: []string{"absent", "fedora", "other"}, version: "45", architecture: "x86_64", want: []string{"fedora", "installer-only"}},
++		{name: "first available parent wins", id: "unknown", like: []string{"other", "fedora"}, version: "45", architecture: "x86_64", want: []string{"other"}},
++		{name: "version is not substituted", id: "unknown", like: []string{"fedora"}, version: "44", architecture: "x86_64", missing: true},
++		{name: "architecture is not substituted", id: "unknown", like: []string{"fedora"}, version: "45", architecture: "aarch64", missing: true},
++		{name: "no parent preserves lookup failure", id: "unknown", version: "45", architecture: "x86_64", missing: true},
++	}
++	for _, tc := range cases {
++		t.Run(tc.name, func(t *testing.T) {
++			repositories, err := legacyISORepos(registry, &osinfo.OSRelease{
++				ID: tc.id, IDLike: tc.like, VersionID: tc.version,
++			}, tc.architecture, "anaconda-iso")
++			if tc.missing {
++				require.ErrorIs(t, err, reporegistry.ErrNoRepoFound)
++				return
++			}
++			require.NoError(t, err)
++			var names []string
++			for _, repository := range repositories {
++				names = append(names, repository.Name)
++			}
++			assert.Equal(t, tc.want, names)
++		})
++	}
++}
