@@ -52,6 +52,9 @@ and signing remain restricted to default-branch runs, not pull requests.
 The disk workflow also pins `osbuild/bootc-image-builder-action` to a full commit
 SHA because repository policy rejects branch references. That action is
 deprecated upstream; this pin retains its existing input and output contract.
+Disk jobs use AMD64 runners unless a manual dispatch selects ARM64. The workflow
+passes absolute config paths so Podman mounts the files instead of treating
+their repository-relative paths as named volumes.
 
 ## Native virtualization
 
