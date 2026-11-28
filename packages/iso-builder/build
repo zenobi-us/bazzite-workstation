@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Build the pinned ISO builder with derivative repository fallback"
+#USAGE flag "--tag <tag>" help="Local builder image tag" default="localhost/bazzite-iso-builder:89.0.0-repository-fallback"
+set -euo pipefail
+
+root="$(git -C "${MISE_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel)"
+podman build \
+  --file "$root/packages/iso-builder/Containerfile" \
+  --tag "${usage_tag:-localhost/bazzite-iso-builder:89.0.0-repository-fallback}" \
+  "$root"
