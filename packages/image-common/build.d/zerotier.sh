@@ -13,6 +13,9 @@ gpgkey=https://download.zerotier.com/contact@zerotier.com.gpg
 EOF
 dnf5 -y install zerotier-one
 
+# The RPM creates the account but does not provide boot-time account metadata.
+install -Dm644 assets.d/zerotier/zerotier-one.sysusers /usr/lib/sysusers.d/zerotier-one.conf
+
 # Join a configured network and apply its ZeroTier DNS settings after the daemon starts.
 install -Dm755 assets.d/zerotier/zerotier-join /usr/bin/zerotier-join
 install -Dm644 assets.d/zerotier/zerotier-join@.service /usr/lib/systemd/system/zerotier-join@.service
