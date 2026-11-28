@@ -1,2 +1,3 @@
 [tasks]
 lint = { file = "lint" }
+test-virtualization = { file = "test-virtualization" }

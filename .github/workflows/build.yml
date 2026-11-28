@@ -126,6 +126,9 @@ jobs:
           labels: ${{ steps.metadata.outputs.labels }}
           oci: false
 
+      - name: Check native virtualization
+        run: packages/image-common/test-virtualization
+
       # # Rechunk is a script that we use on Universal Blue to make sure there isnt a single huge layer when your image gets published.
       # # This does not make your image faster to download, just provides better resumability and fixes a few errors.
       # # Documentation for Rechunk is provided on their github repository at https://github.com/hhd-dev/rechunk
