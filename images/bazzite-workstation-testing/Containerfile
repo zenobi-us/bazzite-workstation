@@ -18,4 +18,4 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=tmpfs,dst=/tmp \
     /ctx/common/build.sh /ctx/image
 
-RUN bootc container lint
+RUN bootc container lint --fatal-warnings

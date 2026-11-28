@@ -1,0 +1,4 @@
+# Copy defaults only when a destination is absent or empty. Keep existing host state.
+C /var/lib/zerotier-one 0755 root root - /usr/share/factory/var/lib/zerotier-one
+C /var/opt/unsloth 0755 root root - /usr/share/factory/var/opt/unsloth
+C /var/opt/unsloth-home 0755 root root - /usr/share/factory/var/opt/unsloth-home
