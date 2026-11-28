@@ -41,6 +41,14 @@ IMAGE_NAME=bazzite-workstation-legacy-nvidia mise run build
 
 Podman builds use repository root as context so each Containerfile can copy its image project and `packages/image-common`.
 
+### CI action compatibility
+
+The build workflows use SHA-pinned actions with the Node.js 24 runtime on
+GitHub-hosted Ubuntu 24.04 runners. Buildah Build v3 sets `squash: false` to
+preserve the v2 layer behavior. Push To Registry v3 preserves tag case; the
+configured metadata rules produce lowercase tags. Registry login, publishing,
+and signing remain restricted to default-branch runs, not pull requests.
+
 ## Native virtualization
 
 Shared workstation customizations install `libvirt-client`, `libvirt-daemon-kvm`,
