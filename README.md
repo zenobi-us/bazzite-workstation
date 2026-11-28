@@ -41,6 +41,50 @@ IMAGE_NAME=bazzite-workstation-legacy-nvidia mise run build
 
 Podman builds use repository root as context so each Containerfile can copy its image project and `packages/image-common`.
 
+### CI action compatibility
+
+The build workflows use SHA-pinned actions with the Node.js 24 runtime on
+GitHub-hosted Ubuntu 24.04 runners. Buildah Build v3 sets `squash: false` to
+preserve the v2 layer behavior. Push To Registry v3 preserves tag case; the
+configured metadata rules produce lowercase tags. Registry login, publishing,
+and signing remain restricted to default-branch runs, not pull requests.
+
+The disk workflow also pins `osbuild/bootc-image-builder-action` to a full commit
+SHA because repository policy rejects branch references. That action is
+deprecated upstream; this pin retains its existing input and output contract.
+Disk jobs use AMD64 runners unless a manual dispatch selects ARM64. The workflow
+passes absolute config paths so Podman mounts the files instead of treating
+their repository-relative paths as named volumes.
+
+### ISO builder repository fallback
+
+ISO jobs use a digest-pinned builder from `packages/iso-builder/`. It rebuilds
+image-builder 89.0.0 at commit `9b33f1f37f55a72a189d71f467aa2aa9dbb1142f`
+with a small legacy ISO repository-lookup patch. qcow2 jobs keep the upstream
+builder.
+
+When the image's `ID` has no installer repository, the patch tries its ordered
+`ID_LIKE` entries with the same version, architecture, and image type. Bazzite 45
+can therefore use the existing Fedora 45 installer repositories and their GPG
+keys. Direct repository matches take precedence. Other lookup errors stop the
+build. The patch does not change the payload's `/etc/os-release` or disable GPG
+checks.
+
+Rebuild the patched builder and run its regression checks:
+
+```bash
+mise run //packages/iso-builder:build
+```
+
+To update it, pin the upstream source commit and runtime image digest in the
+Containerfile, refresh the patch, and rebuild. Publish the tested builder and
+update only the ISO builder digest in `.github/workflows/build-disk.yml`.
+The published GHCR builder package must allow anonymous pulls; the disk jobs do
+not send registry credentials. New GHCR packages are private by default, so set
+the builder package's visibility to public after its first publication.
+Validate all three ISO manifests, build the ISOs, and test a disposable VM
+installation before changing that digest.
+
 ## Native virtualization
 
 Shared workstation customizations install `libvirt-client`, `libvirt-daemon-kvm`,
