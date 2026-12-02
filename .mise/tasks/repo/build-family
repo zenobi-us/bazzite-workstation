@@ -25,6 +25,9 @@ mapfile -t children < <(jq -r '.children[].id' <<<"$family")
 for child in "${children[@]}"; do
   usage_project='' usage_target='' usage_tag='' IMAGE_PROJECT="$child" IMAGE_NAME="$child" BASE_IMAGE="$parent_id" IMAGE_ID_FILE="$work_dir/$child.id" \
     "$root/.mise/tasks/image/build"
+  if [[ "${GITHUB_ACTIONS:-false}" == true ]]; then
+    IMAGE_NAME="localhost/$child" "$root/packages/image-common/test-virtualization"
+  fi
 done
 
 if [[ "${PUBLISH_IMAGES:-false}" == true ]]; then
