@@ -43,7 +43,7 @@ Primary files:
 Before reporting build-related changes as done, run the cheapest relevant validation:
 
 - `mise run //images/<id>:lint` for image-specific shell syntax changes.
-- `podman build --pull=newer --tag bazzite-workstation:test --file images/bazzite-workstation/Containerfile .` for Containerfile or build script changes, if feasible.
+- `mise run //images/<id>:build` for Containerfile or build script changes, if feasible. This builds declared parents locally before workstation children.
 - Workflow YAML changes SHOULD be reviewed for syntax and environment variable consistency.
 
 If a full image build is too expensive or unavailable, state that validation was not run and why.

@@ -1,60 +1,102 @@
-# bazzite-workstation images
+# Bazzite NVIDIA base and workstation images
 
-Mise monorepo for building bootc images from shared customizations.
+Build and deploy explicit bootc images for NVIDIA systems. This guide is for image maintainers and workstation users. Updated 2026-11-20.
 
-## Layout
+## Overview
 
-- `images/<id>/` — image Containerfile, image-only build scripts, disk configs, and `mise.toml`
-- `packages/image-common/` — build scripts and assets shared by every image
-- `templates/image/` — scaffold for new image projects
-- `.mise/tasks/image/` — shared image build, disk-image, VM, and utility task implementations
-- `.mise/tasks/repo/` — repository validation task implementations
-- `mise.toml` task definitions — per-image task wiring to the shared task files
-- `.github/workflows/` — OCI and disk-image build matrices
+Choose one of twelve image projects. Four desktop-free bases provide driver and channel choices; eight workstation children add GNOME or KDE and shared workstation tools.
 
-## Build
+No project is selected by default. These definitions do not establish successful builds, installer boots, or hardware compatibility. Validate your graphics hardware before deployment.
 
-Mise uses `//`-prefixed paths for monorepo tasks:
+- **Choose an image:** [Select an image](#select-an-image).
+- **Build locally:** [Build an explicit project](#build-an-explicit-project).
+- **Create installers:** [Build and run workstation installers](#build-and-run-workstation-installers).
+- **Deploy or migrate:** [Switch and roll back deployments](#switch-and-roll-back-deployments).
+- **Validate graphics:** [Validate drivers and desktop sessions](#validate-drivers-and-desktop-sessions).
+- **Maintain images:** [Maintain the repository](#maintain-the-repository).
+
+## Select an image
+
+All images target x86_64. Published references use `ghcr.io/zenobi-us/<image>:latest`. The table lists every project; testing is part of the image name, not a replacement for the publication tag.
+
+| Image project | Channel | Driver | Desktop | Parent |
+| --- | --- | --- | --- | --- |
+| `bazzite-nvidia` | stable | modern open | none | upstream |
+| `bazzite-legacy-nvidia` | stable | proprietary 580/LTS | none | upstream |
+| `bazzite-nvidia-testing` | testing | modern open | none | upstream |
+| `bazzite-legacy-nvidia-testing` | testing | proprietary 580/LTS | none | upstream |
+| `bazzite-workstation-gnome-nvidia` | stable | modern open | GNOME | `bazzite-nvidia` |
+| `bazzite-workstation-kde-nvidia` | stable | modern open | KDE | `bazzite-nvidia` |
+| `bazzite-workstation-gnome-legacy-nvidia` | stable | proprietary 580/LTS | GNOME | `bazzite-legacy-nvidia` |
+| `bazzite-workstation-kde-legacy-nvidia` | stable | proprietary 580/LTS | KDE | `bazzite-legacy-nvidia` |
+| `bazzite-workstation-gnome-nvidia-testing` | testing | modern open | GNOME | `bazzite-nvidia-testing` |
+| `bazzite-workstation-kde-nvidia-testing` | testing | modern open | KDE | `bazzite-nvidia-testing` |
+| `bazzite-workstation-gnome-legacy-nvidia-testing` | testing | proprietary 580/LTS | GNOME | `bazzite-legacy-nvidia-testing` |
+| `bazzite-workstation-kde-legacy-nvidia-testing` | testing | proprietary 580/LTS | KDE | `bazzite-legacy-nvidia-testing` |
+
+The table is a reference for comparing names and parent relationships. On narrow screens, use the explicit project names in commands below.
+
+### Choose the driver family
+
+Modern bases follow `ghcr.io/ublue-os/bazzite-nvidia-open:stable` or `:testing`, retaining upstream's open NVIDIA kernel-module family. Legacy bases follow `ghcr.io/ublue-os/bazzite-nvidia:stable` or `:testing`, retaining upstream's proprietary NVIDIA 580 long-term-support (LTS) driver and LTS kernel.
+
+The upstream image name alone does not describe its driver branch. The legacy policy depends on upstream continuing to supply the 580/LTS combination. Check the selected image's package metadata before deploying; these moving source tags are not version pins.
+
+Use modern images only on hardware supported by NVIDIA's open kernel modules. Older hardware, including Maxwell, Pascal, and Volta, needs the legacy family and hardware validation. Neither family is a compatibility guarantee.
+
+### Understand desktop-free bases
+
+Desktop-free means no GNOME Shell, Plasma desktop session, or graphical display manager. Bases retain upstream boot, kernel, firmware, networking, and NVIDIA support. Shared libraries may remain where system packages require them.
+
+Bases do not run the shared workstation application customizations and have no installer or virtual-machine tasks. They are container-only parent images. Workstation children install one desktop explicitly rather than inheriting an upstream desktop.
+
+GNOME children replace the inherited Terra Xwayland package with Fedora's package because the GNOME session requires its architecture-qualified dependency. Driver and kernel packages remain unchanged.
+
+## Build an explicit project
+
+Install mise, Podman, and jq. Use repository-root context for every container build. Select a project with its full mise monorepo task path:
 
 ```bash
 mise tasks
-mise run //images/bazzite-workstation:build
-mise run //images/bazzite-workstation:lint
+mise run //images/bazzite-nvidia:build
+mise run //images/bazzite-workstation-gnome-nvidia:build
+mise run //images/bazzite-workstation-gnome-nvidia:lint
 mise run //packages/image-common:lint
 ```
 
-Convenience tasks target `bazzite-workstation` by default:
+A selected workstation build first builds its declared base locally. It passes the resulting immutable local image ID to the child's `BASE_IMAGE` argument. It does not pull an unrelated floating parent tagged `latest`.
+
+The four independent families are modern/stable, legacy/stable, modern/testing, and legacy/testing. Container continuous integration (CI) builds each base before its two children. Pull requests can build without registry writes. Publication retains image signing and publishes all twelve images with `latest`, `latest.YYYYMMDD`, and `YYYYMMDD` tags.
+
+To build against an already available immutable parent, provide its registry digest or local image ID explicitly:
 
 ```bash
-mise run build
-mise run build-qcow2
-mise run build-iso
-mise run lint
+BASE_IMAGE=ghcr.io/zenobi-us/bazzite-nvidia@sha256:<digest> \
+  mise run //images/bazzite-workstation-gnome-nvidia:build
 ```
 
-Select another image with environment variables:
+Replace `<digest>` with the actual digest. A mutable tag is not an immutable parent override. Local builds use rootless Podman by default; `ROOTFUL=true` selects rootful storage when needed.
+
+## Build and run workstation installers
+
+Each workstation has its own `disk/iso.toml` and `disk/disk.toml`. Its installer targets that exact workstation's `ghcr.io/zenobi-us/<name>:latest` reference. There are eight installer configurations; bases have none.
 
 ```bash
-IMAGE_PROJECT=bazzite-workstation-legacy-nvidia \
-IMAGE_NAME=bazzite-workstation-legacy-nvidia mise run build
+mise run //images/bazzite-workstation-gnome-nvidia:build-iso
+mise run //images/bazzite-workstation-kde-legacy-nvidia:build-iso
+mise run //images/bazzite-workstation-kde-legacy-nvidia:run-vm-qcow2
 ```
 
-Podman builds use repository root as context so each Containerfile can copy its image project and `packages/image-common`.
+Installer builds require sudo and Bootc Image Builder's privileged container. They build the selected workstation and its base with `ROOTFUL=true`, sharing rootful Podman storage with the builder. Outputs stay separate under `output/<project>/`.
+
+The workstation tasks also retain `build-vm`, `rebuild-iso`, `rebuild-qcow2`, `rebuild-raw`, `rebuild-vm`, `run-vm`, `run-vm-iso`, `run-vm-raw`, and `run-vm-qcow2`. The VM default is QCOW2; it never selects a default image project. VM launch requires KVM and exposes the existing QEMU web interface on an available localhost port starting at 8006.
 
 ### CI action compatibility
 
-The build workflows use SHA-pinned actions with the Node.js 24 runtime on
-GitHub-hosted Ubuntu 24.04 runners. Buildah Build v3 sets `squash: false` to
-preserve the v2 layer behavior. Push To Registry v3 preserves tag case; the
-configured metadata rules produce lowercase tags. Registry login, publishing,
-and signing remain restricted to default-branch runs, not pull requests.
-
-The disk workflow also pins `osbuild/bootc-image-builder-action` to a full commit
-SHA because repository policy rejects branch references. That action is
-deprecated upstream; this pin retains its existing input and output contract.
-Disk jobs use AMD64 runners unless a manual dispatch selects ARM64. The workflow
-passes absolute config paths so Podman mounts the files instead of treating
-their repository-relative paths as named volumes.
+The workflows retain SHA-pinned actions on GitHub-hosted Ubuntu 24.04 runners.
+Container and disk jobs use the same Podman build tasks as local builds.
+Registry login, publishing, and signing remain restricted to main-branch runs, not pull requests.
+Disk jobs target x86_64 and resolve configuration files to absolute paths.
 
 ### ISO builder repository fallback
 
@@ -82,8 +124,33 @@ update only the ISO builder digest in `.github/workflows/build-disk.yml`.
 The published GHCR builder package must allow anonymous pulls; the disk jobs do
 not send registry credentials. New GHCR packages are private by default, so set
 the builder package's visibility to public after its first publication.
-Validate all three ISO manifests, build the ISOs, and test a disposable VM
+Validate all workstation ISO manifests, build the ISOs, and test a disposable VM
 installation before changing that digest.
+
+
+
+The disk workflow discovers workstation configurations and builds x86_64 QCOW2 and Anaconda ISO artifacts. Manual runs can upload artifacts or use the existing S3 upload option. S3 paths separate every workstation by its project name.
+
+A VM can check installer behavior but cannot prove support for your physical NVIDIA GPU.
+
+### Provision a login account
+
+ISO installers enable Anaconda's account-creation module. Create an administrator account during installation; KDE does not provide a separate first-login account wizard.
+
+QCOW2 and RAW outputs are unprovisioned templates unless you supply user customizations. CI artifacts contain no default credentials. Before booting one for desktop use, build it with a private account configuration:
+
+```bash
+umask 077
+cp images/bazzite-workstation-kde-legacy-nvidia/disk/disk.toml _build_user.toml
+printf '\n[[customizations.user]]\nname = "workstation"\ngroups = ["wheel"]\npassword = "%s"\n' \
+  "$(openssl passwd -6)" >> _build_user.toml
+mise run //images/bazzite-workstation-kde-legacy-nvidia:build-qcow2 \
+  --config "$PWD/_build_user.toml"
+```
+
+OpenSSL prompts for the login password and writes its hash into the configuration. Change `workstation` to your chosen account name. Keep this ignored `_build_*` file private and delete it when finished. Use the same `--config` option with `build-raw`.
+
+The [Image Builder user customization reference](https://osbuild.org/docs/user-guide/blueprint-reference/#user) also describes SSH public keys. A password-enabled account is needed for graphical login; an SSH key alone does not provide one.
 
 ## Native virtualization
 
@@ -99,7 +166,8 @@ client tool manager.
 After you build an image, check native libvirt startup and storage:
 
 ```bash
-mise run //packages/image-common:test-virtualization
+IMAGE_NAME=localhost/bazzite-workstation-gnome-nvidia \
+  mise run //packages/image-common:test-virtualization
 ```
 
 Set `IMAGE_NAME` and `DEFAULT_TAG` to check another image tag.
@@ -205,85 +273,52 @@ The shared build restores inherited factory files before it updates applications
 After the build, it stores the new defaults in `/usr/share/factory/var` again.
 Image builds treat bootc lint warnings as errors.
 
-## Bootc deployment
 
-These images are bootc container images. Use bootc commands for host deployment
-and inspection:
+## Switch and roll back deployments
+
+Check your current deployment, select an exact workstation reference, and reboot:
 
 ```bash
-sudo bootc switch --transport registry ghcr.io/zenobi-us/bazzite-workstation:latest
 bootc status
-sudo bootc rollback
-```
-
-`bootc switch` stages a new image deployment. Reboot to boot into it. Use
-`bootc status` before and after a switch. Use `bootc rollback` when the new
-deployment does not work. Use `rpm-ostree rebase` only for systems that still
-require the rpm-ostree compatibility workflow; it is not the default for these
-bootc images.
-
-## Available images
-
-- `bazzite-workstation` — the standard customized workstation image.
-- `bazzite-workstation-legacy-nvidia` — a proprietary NVIDIA variant intended
-  for legacy Pascal/GP107 hardware. See its
-  [`README.md`](images/bazzite-workstation-legacy-nvidia/README.md) for driver
-  checks and post-boot validation.
-
-## Add an image
-
-Create a new `images/<id>/` project with a `mise.toml` and image-specific build files,
-using `templates/image/` as the scaffold. The image `mise.toml` wires its tasks to
-`.mise/tasks/image/` and overrides `IMAGE_NAME` and `IMAGE_PROJECT` for the image.
-Then:
-
-1. Add image-specific scripts under `images/<id>/build.d/`.
-2. Set registry owner in `images/<id>/disk/iso.toml`.
-3. Add the image entry to matrices in `.github/workflows/build.yml` and `.github/workflows/build-disk.yml`.
-4. Run `mise run //images/<id>:build`.
-
-Every image Containerfile must retain `RUN bootc container lint --fatal-warnings`.
-
-## Signing
-
-Keep `cosign.key` local and ignored. Store private key in GitHub Actions secret `SIGNING_SECRET`; commit only `cosign.pub`.
-
-## Testing image
-
-`bazzite-workstation-testing` is a separate Fedora 45 NVIDIA GNOME image.
-It follows `ghcr.io/ublue-os/bazzite-gnome-nvidia:testing-45`; the stable image keeps its existing base.
-The testing image reuses `packages/image-common`, including the shared workstation scripts.
-It does not inherit the upstream DX developer tool bundle.
-
-Build and lint the testing project:
-
-```bash
-mise run //images/bazzite-workstation-testing:lint
-mise run //images/bazzite-workstation-testing:build
-```
-
-The container workflow publishes it separately as `ghcr.io/zenobi-us/bazzite-workstation-testing:latest`.
-Disk builds use its own installer target, artifact names, and S3 prefix.
-The existing stable image and installer target remain unchanged.
-
-After the workflow publishes the image, switch an existing workstation:
-
-```bash
-sudo bootc switch --transport registry ghcr.io/zenobi-us/bazzite-workstation-testing:latest
+sudo bootc switch --transport registry ghcr.io/zenobi-us/bazzite-workstation-gnome-nvidia:latest
 systemctl reboot
 ```
 
-Testing updates can break graphics, login, or other desktop features. Keep a working rollback deployment.
-To return to the previous deployment, run `sudo bootc rollback` and reboot.
-To select the stable image explicitly, run `sudo bootc switch --transport registry ghcr.io/zenobi-us/bazzite-workstation:latest` and reboot.
+After reboot, inspect `bootc status` again. To return to the previous deployment:
 
-### Deskflow clipboard support
+```bash
+sudo bootc rollback
+systemctl reboot
+```
 
-The image build requires GNOME Shell, Mutter, and the GNOME portal to be version 51 or newer.
-The Fedora 45 base supplies the coordinated compositor and portal changes that GNOME 50 lacks.
-See the [GNOME portal 51 implementation](https://github.com/GNOME/xdg-desktop-portal-gnome/blob/51.0/src/inputcapture.c).
+Keep a working rollback deployment, especially when switching channels or drivers. Testing images may break graphics, desktop login, or applications. Changing to stable requires selecting the corresponding stable image name explicitly.
 
-After booting the testing image, check the active portal:
+### Migrate from retired project names
+
+The retired names `bazzite-workstation`, `bazzite-workstation-testing`, and `bazzite-workstation-legacy-nvidia` have no aliases or automatic replacements. Choose both your desktop and driver family from the matrix, then run `bootc switch` with that full reference.
+
+For example, a GNOME user choosing the testing modern driver selects `bazzite-workstation-gnome-nvidia-testing`. A KDE user needing the legacy driver selects `bazzite-workstation-kde-legacy-nvidia`. Update automation, registry references, and installer bookmarks to the exact new name. Do not expect retired references to receive these builds.
+
+Use bootc for these deployments. `rpm-ostree rebase` belongs only to hosts that still require the compatibility workflow.
+
+## Validate drivers and desktop sessions
+
+Image definitions and container lint cannot verify physical graphics hardware. Before adopting an image, check its kernel and driver packages, then boot it on the target GPU:
+
+```bash
+uname -r
+nvidia-smi
+modinfo nvidia
+bootc status
+```
+
+Confirm driver loading, graphical login, display outputs, suspend/resume, and the selected desktop's portal behavior. Test applications and GPU workloads you depend on. Validate legacy images against the expected proprietary 580 driver and LTS kernel; version numbers can change within that policy.
+
+### Check Deskflow clipboard support
+
+If you install Deskflow, GNOME clipboard sharing depends on compatible GNOME Shell, Mutter, and portal versions. Installing Deskflow alone does not prove support.
+
+The [GNOME portal 51 implementation](https://github.com/GNOME/xdg-desktop-portal-gnome/blob/51.0/src/inputcapture.c) includes clipboard-related input-capture support. After booting a suitable GNOME image, inspect the live portal:
 
 ```bash
 gdbus call --session \
@@ -293,11 +328,25 @@ gdbus call --session \
   org.freedesktop.portal.InputCapture version
 ```
 
-Expect version 2 or higher; upstream GNOME portal 51 advertises version 3.
-Restart Deskflow, approve clipboard access if prompted, and test text copy/paste in both directions.
-An image build cannot verify clipboard transfer in a live GNOME session.
+Version 2 or newer is required for that interface's newer capabilities; GNOME portal 51 advertises version 3. Restart Deskflow, grant access when prompted, and test clipboard transfer in both directions. Validate KDE separately through its own portal implementation. No live desktop or clipboard validation is claimed here.
 
-The shared scripts install `zsh` explicitly before selecting it as the default shell.
-The full build passes `bootc container lint` with warnings from the existing customizations: `/run/dnf`, the ZeroTier account, and files under `/var`.
-In particular, application files baked into `/var` do not replace existing deployment state automatically.
-Review these warnings before deployment; this variant does not change the shared application storage layout.
+## Maintain the repository
+
+- **Image projects:** `images/<name>/` contains `image.json`, a `Containerfile`, and `mise.toml`. Only workstation projects contain `disk/`.
+- **Shared scripts:** `packages/image-common/` separates base preparation, desktop selection, and workstation-only customizations.
+- **Shared tasks:** `.mise/tasks/image/` implements image, installer, VM, formatting, and cleanup tasks. `.mise/tasks/repo/` discovers metadata and validates repository structure.
+- **Workflow definitions:** `.github/workflows/` contains the container family and workstation installer matrices.
+
+Workstation children retain shared tools such as mise, Podman, zsh, ZeroTier, and Unsloth Studio. Shared customization scripts run only for workstation children. Review scripts for service activation and persistent data behavior before deployment.
+
+Files baked into `/var` do not automatically replace existing host state on later deployments. In particular, review application storage under `/var/opt` and service configuration when switching an existing installation.
+
+### Define image metadata
+
+`image.json` records `name`, `kind`, `channel`, `driver`, `desktop`, `parent`, and `source`. The name must match its project directory. Base metadata uses `desktop: "none"`, a null parent, and an upstream source. Workstation metadata names its parent, selects `gnome` or `kde`, and uses a null source.
+
+The obsolete single-image scaffold was removed because it did not support these base/child contracts. When changing the matrix, update metadata, Containerfiles, project tasks, and workstation installer targets together. Every Containerfile must run `bootc container lint --fatal-warnings`.
+
+### Keep signing keys private
+
+Keep `cosign.key` local and ignored. Store the private key in the GitHub Actions secret `SIGNING_SECRET`; commit only `cosign.pub`. Publishing retains the repository's Cosign signing conventions.
