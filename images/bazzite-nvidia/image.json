@@ -1,0 +1,9 @@
+{
+  "name": "bazzite-nvidia",
+  "kind": "base",
+  "channel": "stable",
+  "driver": "modern",
+  "desktop": "none",
+  "parent": null,
+  "source": "ghcr.io/ublue-os/bazzite-nvidia-open:stable"
+}

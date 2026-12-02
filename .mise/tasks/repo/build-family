@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+#MISE description="Build a selected base family locally, then optionally publish and sign it"
+#USAGE flag "--project <project>" help="Base image project (or set IMAGE_PROJECT)"
+set -euo pipefail
+
+root="$(git -C "${MISE_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel)"
+project="${usage_project:-${IMAGE_PROJECT:-}}"
+if [[ -z "$project" ]]; then
+  echo 'Select a base family with --project <base-name> or IMAGE_PROJECT.' >&2
+  exit 1
+fi
+family="$("$root/.mise/tasks/repo/matrix-image" --families | jq -ce --arg id "$project" '.[] | select(.id == $id)')"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+podman=(podman)
+if [[ "${ROOTFUL:-false}" == true ]] && ((EUID != 0)); then podman=(sudo podman); fi
+export IMAGE_CREATED="${IMAGE_CREATED:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+export IMAGE_DATE="${IMAGE_DATE:-$(date -u +%Y%m%d)}"
+export DEFAULT_TAG="${DEFAULT_TAG:-latest}"
+
+usage_project='' usage_target='' usage_tag='' IMAGE_PROJECT="$project" IMAGE_NAME="$project" BASE_IMAGE='' IMAGE_ID_FILE="$work_dir/$project.id" \
+  "$root/.mise/tasks/image/build"
+parent_id="$(cat "$work_dir/$project.id")"
+mapfile -t children < <(jq -r '.children[].id' <<<"$family")
+for child in "${children[@]}"; do
+  usage_project='' usage_target='' usage_tag='' IMAGE_PROJECT="$child" IMAGE_NAME="$child" BASE_IMAGE="$parent_id" IMAGE_ID_FILE="$work_dir/$child.id" \
+    "$root/.mise/tasks/image/build"
+done
+
+if [[ "${PUBLISH_IMAGES:-false}" == true ]]; then
+  registry="${IMAGE_REGISTRY:?Set IMAGE_REGISTRY to publish the family}"
+  registry="${registry,,}"
+  for image in "$project" "${children[@]}"; do
+    image_id="$(cat "$work_dir/$image.id")"
+    for tag in "$DEFAULT_TAG" "$DEFAULT_TAG.$IMAGE_DATE" "$IMAGE_DATE"; do
+      destination="$registry/$image:$tag"
+      "${podman[@]}" tag "$image_id" "$destination"
+      "${podman[@]}" push --authfile "${REGISTRY_AUTH_FILE:?Set REGISTRY_AUTH_FILE to publish}" \
+        --digestfile "$work_dir/$image.digest" "$destination" "docker://$destination"
+    done
+    # Sign the manifest digest, which covers every tag published above.
+    cosign sign -y --key env://COSIGN_PRIVATE_KEY "$registry/$image@$(cat "$work_dir/$image.digest")"
+  done
+fi

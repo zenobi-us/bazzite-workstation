@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 #MISE description="Rebuild the default QCOW2 VM image"
 set -euo pipefail
-exec mise run rebuild-qcow2 "$@"
+project="${IMAGE_PROJECT:?Select an explicit //images/<name>:rebuild-vm project}"
+exec mise run "//images/$project:rebuild-qcow2" "$@"

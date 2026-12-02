@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Build a RAW virtual machine image"
-#MISE depends=["build"]
 set -euo pipefail
-exec mise run build-disk raw --image "localhost/${IMAGE_NAME}" --tag "${DEFAULT_TAG}" --config "images/${IMAGE_PROJECT}/disk/disk.toml"
+project="${IMAGE_PROJECT:?Select an explicit //images/<name>:build-raw project}"
+ROOTFUL=true mise run "//images/$project:build"
+exec mise run "//images/$project:build-disk" raw --image "localhost/${IMAGE_NAME:-$project}" --tag "${DEFAULT_TAG:-latest}" "$@"

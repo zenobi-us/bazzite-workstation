@@ -2,12 +2,16 @@
 #MISE description="Run a bootable image in a QEMU container"
 #USAGE arg "<type>" default="qcow2" help="qcow2, raw, or iso"
 set -euo pipefail
-root="${MISE_PROJECT_ROOT:-$PWD}"
+project="${IMAGE_PROJECT:?Select an explicit //images/<name>:run-vm project}"
+root="$(git -C "${MISE_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel)"
 type="${usage_type:-qcow2}"
-image_file="$root/output/${type}/disk.${type}"
-[[ "$type" == iso ]] && image_file="$root/output/bootiso/install.iso"
+case "$type" in
+  qcow2|raw) image_file="$root/output/$project/$type/disk.$type" ;;
+  iso) image_file="$root/output/$project/bootiso/install.iso" ;;
+  *) echo 'Choose qcow2, raw, or iso.' >&2; exit 1 ;;
+esac
 if [[ ! -f "$image_file" ]]; then
-  mise run "build-${type}"
+  mise run "//images/$project:build-$type"
 fi
 port=8006
 while ss -tunalp | grep -q ":${port}"; do port=$((port + 1)); done

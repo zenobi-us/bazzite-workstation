@@ -1,0 +1,9 @@
+{
+  "name": "bazzite-legacy-nvidia",
+  "kind": "base",
+  "channel": "stable",
+  "driver": "legacy",
+  "desktop": "none",
+  "parent": null,
+  "source": "ghcr.io/ublue-os/bazzite-nvidia:stable"
+}

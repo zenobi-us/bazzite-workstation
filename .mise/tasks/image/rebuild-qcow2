@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 #MISE description="Rebuild a QCOW2 virtual machine image"
 set -euo pipefail
-exec mise run build-qcow2
+project="${IMAGE_PROJECT:?Select an explicit //images/<name>:rebuild-qcow2 project}"
+exec mise run "//images/$project:build-qcow2" "$@"

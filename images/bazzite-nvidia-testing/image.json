@@ -1,0 +1,9 @@
+{
+  "name": "bazzite-nvidia-testing",
+  "kind": "base",
+  "channel": "testing",
+  "driver": "modern",
+  "desktop": "none",
+  "parent": null,
+  "source": "ghcr.io/ublue-os/bazzite-nvidia-open:testing"
+}

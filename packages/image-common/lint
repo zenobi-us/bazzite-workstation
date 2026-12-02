@@ -2,4 +2,5 @@
 #MISE description="Lint shared shell scripts"
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-shellcheck ./*.sh build.d/*.sh
+mapfile -d '' scripts < <(find build.d -type f -name '*.sh' -print0)
+shellcheck ./*.sh "${scripts[@]}"

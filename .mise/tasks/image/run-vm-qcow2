@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 #MISE description="Run the QCOW2 VM image"
 set -euo pipefail
-exec mise run run-vm qcow2 "$@"
+project="${IMAGE_PROJECT:?Select an explicit //images/<name>:run-vm-qcow2 project}"
+exec mise run "//images/$project:run-vm" qcow2 "$@"

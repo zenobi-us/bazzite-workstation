@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-#MISE description="Lint all shell scripts"
-#MISE depends=["//packages/image-common:lint", "//images/bazzite-workstation:lint", "//images/bazzite-workstation-legacy-nvidia:lint"]
+#MISE description="Lint shell scripts and extensionless mise tasks"
 set -euo pipefail
-command -v shellcheck >/dev/null || { echo 'shellcheck could not be found. Please install it.' >&2; exit 1; }
-find . -iname '*.sh' -type f -not -path './.git/*' -exec shellcheck '{}' +
+
+root="$(git -C "${MISE_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel)"
+command -v shellcheck >/dev/null || {
+  echo 'shellcheck could not be found. Please install it.' >&2
+  exit 1
+}
+find "$root" -type d \( -name .git -o -name .moon -o -name output \) -prune -o \
+  -type f \( -name '*.sh' -o -path "$root/.mise/tasks/*" \) -exec shellcheck '{}' +

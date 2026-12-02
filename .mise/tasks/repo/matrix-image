@@ -1,32 +1,60 @@
 #!/usr/bin/env bash
-#MISE description="Render image definitions as compact JSON for CI matrices"
+#MISE description="Render image metadata or base families as compact CI JSON"
+#USAGE flag "--families" help="Group each base with its two workstation children"
 set -euo pipefail
 
-root="${MISE_PROJECT_ROOT:-$PWD}"
-command -v jq >/dev/null || {
-  echo 'jq could not be found. Please install it.' >&2
-  exit 1
-}
+root="$(git -C "${MISE_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel)"
+mode="${1:-${usage_families:-false}}"
+case "$mode" in
+  false) families=false ;;
+  --families|true) families=true ;;
+  *) echo 'Usage: matrix-image [--families]' >&2; exit 1 ;;
+esac
 
 entries=()
-for containerfile in "$root"/images/*/Containerfile; do
-  [[ -f "$containerfile" ]] || continue
-
-  image_dir="${containerfile%/Containerfile}"
+for metadata in "$root"/images/*/image.json; do
+  [[ -f "$metadata" ]] || continue
+  image_dir="${metadata%/image.json}"
   image_id="${image_dir##*/}"
-  relative_containerfile="${containerfile#"$root"/}"
-  entries+=(
-    "$(jq -cn \
-      --arg id "$image_id" \
-      --arg name "$image_id" \
-      --arg containerfile "$relative_containerfile" \
-      '{id: $id, name: $name, containerfile: $containerfile}')"
-  )
+  [[ -f "$image_dir/Containerfile" ]] || {
+    echo "Missing Containerfile for $image_id" >&2
+    exit 1
+  }
+  entries+=("$(jq -ce --arg id "$image_id" '
+    if .name != $id then error("image.json name must match its directory")
+    else . + {id: $id, containerfile: ("images/" + $id + "/Containerfile")} end
+  ' "$metadata")")
 done
-
 if ((${#entries[@]} == 0)); then
-  echo "no image Containerfiles found under $root/images" >&2
+  echo 'No image.json definitions found under images/.' >&2
   exit 1
 fi
 
-printf '%s\n' "${entries[@]}" | jq -sc '.'
+printf '%s\n' "${entries[@]}" | jq -cse --argjson families "$families" '
+  def expected_name:
+    (if .kind == "base" then "bazzite-" else "bazzite-workstation-" + .desktop + "-" end)
+    + (if .driver == "modern" then "nvidia" else "legacy-nvidia" end)
+    + (if .channel == "testing" then "-testing" else "" end);
+  sort_by(.id) as $images
+  | if all($images[];
+      (.kind == "base" or .kind == "workstation")
+      and (.channel == "stable" or .channel == "testing")
+      and (.driver == "modern" or .driver == "legacy")
+      and .id == expected_name
+      and (if .kind == "base" then
+        .desktop == "none" and .parent == null and (.source | type == "string" and length > 0)
+      else
+        (.desktop == "gnome" or .desktop == "kde") and (.parent | type == "string") and .source == null
+      end)) then $images else error("Invalid image.json identity or metadata") end
+  | . as $images
+  | [$images[] | select(.kind == "base") | . as $base
+      | . + {children: [$images[] | select(.parent == $base.id)]}
+      | if (.children | length) == 2
+          and all(.children[]; .kind == "workstation" and .channel == $base.channel and .driver == $base.driver)
+          and ([.children[].desktop] | sort) == ["gnome", "kde"]
+        then . else error("Each base must have matching GNOME and KDE children") end] as $groups
+  | if ($images | length) != 12 or ($groups | length) != 4
+      or ([$groups[].children[]] | length) != 8
+    then error("Expected four bases and eight workstation images")
+    elif $families then $groups else $images end
+'

@@ -1,0 +1,17 @@
+ARG BASE_IMAGE=ghcr.io/zenobi-us/bazzite-nvidia:latest
+FROM scratch AS ctx
+COPY packages/image-common /common
+COPY images/bazzite-workstation-gnome-nvidia /image
+
+FROM ${BASE_IMAGE}
+LABEL containers.bootc="1" io.artifacthub.package.prerelease="false"
+
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=cache,dst=/var/cache \
+    --mount=type=cache,dst=/var/log \
+    --mount=type=tmpfs,dst=/tmp \
+    bash /ctx/common/build.d/desktop/install.sh gnome \
+    && /ctx/common/build.sh /ctx/image \
+    && bash /ctx/common/build.d/image/finalize.sh /ctx/image
+
+RUN --mount=type=tmpfs,target=/run --network=none bootc container lint --fatal-warnings

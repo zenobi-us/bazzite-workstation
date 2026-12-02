@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-#MISE description="Lint image-specific shell scripts"
+#MISE description="Lint shell scripts belonging to an explicitly selected image"
 set -euo pipefail
 
 root="$(git -C "${MISE_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel)"
-project="${IMAGE_PROJECT:-bazzite-workstation}"
-cd "$root/images/$project"
-if compgen -G 'build.d/*.sh' >/dev/null; then shellcheck build.d/*.sh; fi
+project="${IMAGE_PROJECT:?Select an image using //images/<name>:lint or IMAGE_PROJECT}"
+if [[ ! "$project" =~ ^[a-z0-9][a-z0-9-]*$ || ! -f "$root/images/$project/image.json" ]]; then
+  echo 'Image project must name a directory under images/ containing image.json.' >&2
+  exit 1
+fi
+find "$root/images/$project" -type f -name '*.sh' -exec shellcheck '{}' +

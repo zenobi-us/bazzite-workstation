@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-#MISE description="Validate mise task discovery and shell syntax"
+#MISE description="Validate mise discovery, image metadata, and every shell script syntax"
 set -euo pipefail
+
+root="$(git -C "${MISE_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel)"
 mise tasks ls >/dev/null
-find . -iname '*.sh' -type f -not -path './.git/*' -print0 | xargs -0 -r bash -n
-echo 'mise configuration and shell scripts are valid'
+"$root/.mise/tasks/repo/matrix-image" >/dev/null
+while IFS= read -r -d '' script; do
+  bash -n "$script"
+done < <(find "$root" -type d \( -name .git -o -name .moon -o -name output \) -prune -o \
+  -type f \( -name '*.sh' -o -path "$root/.mise/tasks/*" \) -print0)
+echo 'mise configuration, image metadata, and shell syntax are valid'

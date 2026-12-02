@@ -1,28 +1,49 @@
 #!/usr/bin/env bash
 #MISE description="Build a bootable disk image with Bootc Image Builder"
 #USAGE arg "<type>" help="qcow2, raw, or iso"
-#USAGE flag "--image <image>" help="Container image" default="localhost/bazzite-workstation"
+#USAGE flag "--image <image>" help="Rootful local container image name"
 #USAGE flag "--tag <tag>" help="Container tag" default="latest"
 #USAGE flag "--config <config>" help="Disk configuration file"
 set -euo pipefail
 
+project="${IMAGE_PROJECT:?Select an explicit //images/<name>:build-disk project}"
+root="$(git -C "${MISE_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel)"
+if [[ "$(jq -r '.kind' "$root/images/$project/image.json")" != workstation ]]; then
+  echo 'Disk images require a workstation project, not a desktop-free base.' >&2
+  exit 1
+fi
 type="${usage_type:?image type required}"
-image="${usage_image:-localhost/bazzite-workstation}"
-tag="${usage_tag:-latest}"
-config="${usage_config:-images/${IMAGE_PROJECT}/disk/disk.toml}"
-root="${MISE_PROJECT_ROOT:-$PWD}"
+case "$type" in
+  iso|anaconda-iso) builder_type=anaconda-iso; default_config=iso.toml ;;
+  qcow2|raw) builder_type="$type"; default_config=disk.toml ;;
+  *) echo 'Choose qcow2, raw, or iso.' >&2; exit 1 ;;
+esac
+image="${usage_image:-localhost/${IMAGE_NAME:-$project}}"
+tag="${usage_tag:-${DEFAULT_TAG:-latest}}"
+config="${usage_config:-images/$project/disk/$default_config}"
+[[ "$config" = /* ]] || config="$root/$config"
 image="${image}:${tag}"
-mkdir -p "$root/output"
+sudo podman image exists "$image" || {
+  echo "Build the selected image in rootful storage first: ROOTFUL=true mise run //images/$project:build" >&2
+  exit 1
+}
+# The embedded bootc update reference must be the published project, not localhost.
+deployment_image="ghcr.io/zenobi-us/$project:latest"
+sudo podman tag "$image" "$deployment_image"
+output="$root/output/$project"
+mkdir -p "$output"
 tmp=$(mktemp -p "$root" -d -t _build-bib.XXXXXXXXXX)
-trap 'rm -rf "$tmp"' EXIT
+trap 'sudo rm -rf "$tmp"' EXIT
+terminal=()
+if [[ -t 0 && -t 1 ]]; then terminal=(-it); fi
 
-sudo podman run --rm -it --privileged --pull=newer --net=host \
+sudo podman run --rm "${terminal[@]}" --privileged --pull=newer --net=host \
   --security-opt label=type:unconfined_t \
-  -v "$root/$config:/config.toml:ro" \
+  -v "$config:/config.toml:ro" \
   -v "$tmp:/output" \
   -v /var/lib/containers/storage:/var/lib/containers/storage \
   "${BIB_IMAGE:-quay.io/centos-bootc/bootc-image-builder:latest}" \
-  --type "${type}" --use-librepo=True --rootfs=btrfs "$image"
+  --type "$builder_type" --use-librepo=True --rootfs=btrfs "$deployment_image"
 
-sudo mv -f "$tmp"/* "$root/output/"
-sudo chown -R "$(id -u):$(id -g)" "$root/output"
+sudo cp -a "$tmp/." "$output/"
+sudo chown -R "$(id -u):$(id -g)" "$output"

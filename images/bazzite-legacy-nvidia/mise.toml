@@ -1,0 +1,9 @@
+[env]
+IMAGE_NAME = "bazzite-legacy-nvidia"
+IMAGE_PROJECT = "bazzite-legacy-nvidia"
+
+[tasks]
+build = { file = "../../.mise/tasks/image/build" }
+lint = { file = "../../.mise/tasks/image/lint" }
+clean = { file = "../../.mise/tasks/image/clean" }
+format = { file = "../../.mise/tasks/image/format" }

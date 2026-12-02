@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 #MISE description="Rebuild an ISO virtual machine image"
 set -euo pipefail
-exec mise run build-iso
+project="${IMAGE_PROJECT:?Select an explicit //images/<name>:rebuild-iso project}"
+exec mise run "//images/$project:build-iso" "$@"

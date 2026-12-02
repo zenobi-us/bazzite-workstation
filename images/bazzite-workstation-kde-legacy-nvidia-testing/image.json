@@ -1,0 +1,9 @@
+{
+  "name": "bazzite-workstation-kde-legacy-nvidia-testing",
+  "kind": "workstation",
+  "channel": "testing",
+  "driver": "legacy",
+  "desktop": "kde",
+  "parent": "bazzite-legacy-nvidia-testing",
+  "source": null
+}

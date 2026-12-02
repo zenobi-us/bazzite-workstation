@@ -1,14 +1,87 @@
 #!/usr/bin/env bash
-#MISE description="Build the container image"
-#USAGE flag "--target <target>" help="Image name"
-#USAGE flag "--tag <tag>" help="Image tag" default="latest"
+#MISE description="Build an explicitly selected image and its parent"
+#USAGE flag "--project <project>" help="Image project under images/ (or set IMAGE_PROJECT)"
+#USAGE flag "--target <target>" help="Output image name"
+#USAGE flag "--tag <tag>" help="Output image tag (defaults to DEFAULT_TAG or latest)"
 set -euo pipefail
 
-project="${IMAGE_PROJECT:-bazzite-workstation}"
-target="${usage_target:-${IMAGE_NAME:-$project}}"
-tag="${usage_tag:-latest}"
 root="$(git -C "${MISE_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel)"
-podman build --pull=newer \
-  --file "$root/images/$project/Containerfile" \
-  --tag "${target}:${tag}" \
-  "$root"
+project="${usage_project:-${IMAGE_PROJECT:-}}"
+if [[ -z "$project" ]]; then
+  echo 'Select an image with --project <name>, IMAGE_PROJECT, or //images/<name>:build.' >&2
+  exit 1
+fi
+target="${usage_target:-${IMAGE_NAME:-$project}}"
+tag="${usage_tag:-${DEFAULT_TAG:-latest}}"
+podman=(podman)
+if [[ "${ROOTFUL:-false}" == true ]] && ((EUID != 0)); then podman=(sudo podman); fi
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+if [[ -n "${GITHUB_REPOSITORY:-}" ]]; then
+  IMAGE_CREATED="${IMAGE_CREATED:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+  IMAGE_DATE="${IMAGE_DATE:-$(date -u +%Y%m%d)}"
+fi
+
+# Child FROM references must identify the actual parent built in this invocation,
+# never a registry tag that could move independently of the child.
+build_image() {
+  local image_project="$1" image_target="$2" base_image="$3" id_file="$4"
+  local metadata="$root/images/$image_project/image.json" parent kind pull_policy
+  if [[ ! "$image_project" =~ ^[a-z0-9][a-z0-9-]*$ || ! -f "$metadata" ]]; then
+    echo 'Image project must name a directory under images/ containing image.json.' >&2
+    return 1
+  fi
+  kind="$(jq -er '.kind | select(. == "base" or . == "workstation")' "$metadata")"
+  parent="$(jq -r '.parent // empty' "$metadata")"
+  pull_policy=newer
+  if [[ "$kind" == workstation ]]; then
+    if [[ -z "$parent" || ! "$parent" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
+      echo 'Workstation image.json must name a base parent.' >&2
+      return 1
+    fi
+    jq -e --slurpfile child "$metadata" '
+      .kind == "base" and .channel == $child[0].channel and .driver == $child[0].driver
+    ' "$root/images/$parent/image.json" >/dev/null
+    if [[ -z "$base_image" ]]; then
+      build_image "$parent" "localhost/$parent" "" "$work_dir/$parent.id"
+      base_image="$(cat "$work_dir/$parent.id")"
+    fi
+    if [[ ! "$base_image" =~ ^sha256:[a-f0-9]{64}$ && ! "$base_image" =~ ^[^[:space:]@]+@sha256:[a-f0-9]{64}$ ]]; then
+      echo 'Workstation BASE_IMAGE must be an immutable sha256 image ID or registry reference with @sha256 digest.' >&2
+      return 1
+    fi
+    # A digest may be fetched explicitly; local image IDs must never trigger a pull.
+    pull_policy=never
+    if [[ "$base_image" == *@sha256:* ]]; then
+      "${podman[@]}" pull "$base_image"
+    fi
+  fi
+
+  local -a args=(build "--pull=$pull_policy" --format docker
+    --file "$root/images/$image_project/Containerfile"
+    --tag "$image_target:$tag" --iidfile "$id_file")
+  if [[ -n "$base_image" ]]; then args+=(--build-arg "BASE_IMAGE=$base_image"); fi
+  if [[ -n "${GITHUB_REPOSITORY:-}" ]]; then
+    args+=(
+      --label "org.opencontainers.image.created=${IMAGE_CREATED:?}"
+      --label "org.opencontainers.image.description=${IMAGE_DESC:-Customized Bazzite image}"
+      --label "org.opencontainers.image.documentation=https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md"
+      --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/images/$image_project/Containerfile"
+      --label "org.opencontainers.image.title=$image_project"
+      --label "org.opencontainers.image.url=https://github.com/$GITHUB_REPOSITORY"
+      --label "org.opencontainers.image.vendor=${GITHUB_REPOSITORY_OWNER:?}"
+      --label "org.opencontainers.image.revision=${GITHUB_SHA:?}"
+      --label "org.opencontainers.image.version=$tag.${IMAGE_DATE:?}"
+      --label "io.artifacthub.package.readme-url=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/README.md"
+      --label "io.artifacthub.package.deprecated=false"
+      --label "io.artifacthub.package.keywords=${IMAGE_KEYWORDS:-bootc,ublue,universal-blue}"
+      --label "io.artifacthub.package.license=Apache-2.0"
+      --label "io.artifacthub.package.logo-url=${IMAGE_LOGO_URL:-}"
+      --label "io.artifacthub.package.prerelease=$(jq -r '.channel == "testing"' "$metadata")"
+      --label "containers.bootc=1")
+  fi
+  "${podman[@]}" "${args[@]}" "$root"
+}
+
+if [[ "$target" != */* ]]; then target="localhost/$target"; fi
+build_image "$project" "$target" "${BASE_IMAGE:-}" "${IMAGE_ID_FILE:-$work_dir/image.id}"

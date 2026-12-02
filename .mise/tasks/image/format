@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-#MISE description="Format all shell scripts"
+#MISE description="Format project and shared shell scripts"
 set -euo pipefail
+project="${IMAGE_PROJECT:?Select an explicit //images/<name>:format project}"
+root="$(git -C "${MISE_PROJECT_ROOT:-$PWD}" rev-parse --show-toplevel)"
 command -v shfmt >/dev/null || { echo 'shfmt could not be found. Please install it.' >&2; exit 1; }
-find . -iname '*.sh' -type f -not -path './.git/*' -exec shfmt --write '{}' +
+find "$root/images/$project" "$root/packages/image-common" -name '*.sh' -type f -exec shfmt --write '{}' +
+find "$root/.mise/tasks" -type f -exec shfmt --write '{}' +

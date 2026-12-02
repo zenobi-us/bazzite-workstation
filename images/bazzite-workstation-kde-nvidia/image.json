@@ -1,0 +1,9 @@
+{
+  "name": "bazzite-workstation-kde-nvidia",
+  "kind": "workstation",
+  "channel": "stable",
+  "driver": "modern",
+  "desktop": "kde",
+  "parent": "bazzite-nvidia",
+  "source": null
+}

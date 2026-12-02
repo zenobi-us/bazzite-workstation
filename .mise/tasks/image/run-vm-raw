@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 #MISE description="Run the RAW VM image"
 set -euo pipefail
-exec mise run run-vm raw "$@"
+project="${IMAGE_PROJECT:?Select an explicit //images/<name>:run-vm-raw project}"
+exec mise run "//images/$project:run-vm" raw "$@"

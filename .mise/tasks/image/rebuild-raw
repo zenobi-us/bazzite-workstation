@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 #MISE description="Rebuild a RAW virtual machine image"
 set -euo pipefail
-exec mise run build-raw
+project="${IMAGE_PROJECT:?Select an explicit //images/<name>:rebuild-raw project}"
+exec mise run "//images/$project:build-raw" "$@"

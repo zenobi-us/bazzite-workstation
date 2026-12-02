@@ -1,0 +1,9 @@
+{
+  "name": "bazzite-workstation-gnome-nvidia-testing",
+  "kind": "workstation",
+  "channel": "testing",
+  "driver": "modern",
+  "desktop": "gnome",
+  "parent": "bazzite-nvidia-testing",
+  "source": null
+}

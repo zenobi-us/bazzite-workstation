@@ -1,0 +1,9 @@
+{
+  "name": "bazzite-workstation-gnome-nvidia",
+  "kind": "workstation",
+  "channel": "stable",
+  "driver": "modern",
+  "desktop": "gnome",
+  "parent": "bazzite-nvidia",
+  "source": null
+}
