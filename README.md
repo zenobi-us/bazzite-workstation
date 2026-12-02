@@ -350,3 +350,69 @@ The obsolete single-image scaffold was removed because it did not support these 
 ### Keep signing keys private
 
 Keep `cosign.key` local and ignored. Store the private key in the GitHub Actions secret `SIGNING_SECRET`; commit only `cosign.pub`. Publishing retains the repository's Cosign signing conventions.
+
+### Prune GHCR images
+
+`.github/workflows/prune-ghcr.yml` runs each Sunday at 03:17 UTC. It only selects
+the twelve package names from `.mise/tasks/repo/matrix-image`. Retired packages
+and the ISO builder package are outside its scope.
+
+For each package, keep the newest image by GHCR `created_at` in each period:
+
+| Tier | Periods retained |
+| --- | --- |
+| Daily | Current UTC calendar day and the previous 29 days |
+| Monthly | Current UTC calendar month and the previous 11 months |
+| Yearly | Current UTC calendar year and the previous four years |
+
+The tiers overlap. An image can satisfy more than one tier. Empty periods add
+no images. The tiers select at most 47 snapshots, before safety protections.
+Only versions with `latest`, `YYYYMMDD`, or `latest.YYYYMMDD` tags compete for
+these time buckets.
+
+Safety protections can retain additional versions:
+
+- **Protected tags:** Keep `latest` and every tag other than `YYYYMMDD` or
+  `latest.YYYYMMDD`. Add a tag such as `keep-deployment-2026` to protect a
+  deployment digest. One protected tag keeps the whole version and all its tags.
+- **Recent changes:** Keep versions created or updated within the last 48 hours.
+- **Signing material:** Keep all untagged versions, signatures, attestations, and
+  other auxiliary versions. This workflow does not collect orphaned artifacts.
+- **Manifest dependencies:** Keep versions referenced by retained indexes or
+  artifact subjects, including nested indexes. Read and verify every manifest
+  before deleting anything. Missing dependencies or unsupported formats stop the run.
+
+Scheduled runs start in dry-run mode. To operate the workflow:
+
+1. Run **Prune GHCR images** from the Actions tab on `main`, with `dry-run` enabled.
+2. Review each job summary and its `ghcr-retention-<image>` JSON artifact. The
+   summary shows up to 200 retained versions and 200 deletion candidates. The
+   artifact contains the full plan and the IDs of successfully deleted versions.
+3. For one manual deletion run, disable `dry-run`.
+4. After reviewing the reports, set the repository Actions variable
+   `GHCR_PRUNE_ENABLED` to `true` to enable scheduled deletion. Remove the variable
+   or set it to `false` to return schedules to dry-run mode.
+
+The workflow uses `GITHUB_TOKEN` with `packages: write`. The repository must
+also have **admin** access to each package. Packages published by this
+repository's workflow normally grant that access automatically. See GitHub's
+[package deletion permissions](https://docs.github.com/en/packages/learn-github-packages/deleting-and-restoring-a-package).
+Unpublished or inaccessible packages fail without deletion. The current package
+names must exist before a full scheduled run can succeed.
+
+Before deletion, the command checks the package inventory again and checks each
+candidate for changed metadata or tags. A detected change stops remaining
+deletions. Avoid concurrent publishing or manual retagging during deletion runs;
+GitHub does not provide an atomic compare-and-delete operation.
+
+Retention does not preserve every deployed digest. Protect any digest that must
+remain downloadable, especially for workstations that update infrequently.
+GitHub can refuse deletion of heavily downloaded public versions; the job fails
+and its report records any earlier successful deletions.
+
+Run the retention regression checks without registry access:
+
+```bash
+python3 -B -m unittest discover -s .github/scripts -p 'test_*.py' -v
+actionlint .github/workflows/prune-ghcr.yml
+```
